@@ -33,6 +33,7 @@ with r6:
     index_values=st.text_input('Index',value='0',help='Enter one index (e.g. 0) or a comma-separated sequence (e.g. 0,1,2).')
 st.caption('Filename format: brand_level_code_widthxheight_index.extension. Region Name and Prod ID are retained as reference details and are not added to the filename.')
 rename_enabled=st.checkbox('Rename images using the selected details',value=True)
+include_dimensions=st.checkbox('Include actual image dimensions in filename (e.g. 1200x1200)',value=True,help='Uncheck to keep only the simplified aspect ratio in the filename.')
 st.divider()
 st.subheader('2. Upload images or folders')
 st.write('Upload ZIP files, individual images, or an entire folder (including nested folders) from your computer. Click Scan & Sort to add them to your batch, then add another folder if needed. Download everything together in one ZIP when finished.')
@@ -83,7 +84,7 @@ if uploads_present:
                 images.append({
                     'zip':source_label,'source':name,'name':PurePosixPath(name).name,
                     'width':width,'height':height,'format':fmt,'bytes':len(data),'data':data,'hash':key,
-                    'rename_enabled':rename_enabled,'brand':brand,'level':level,
+                    'rename_enabled':rename_enabled,'include_dimensions':include_dimensions,'brand':brand,'level':level,
                     'sku_code':sku_code.strip(),'region_name':region_name.strip(),
                     'prod_id':prod_id.strip(),'index_values':index_values.strip()
                 })
@@ -176,7 +177,10 @@ if uploads_present:
                                 except ValueError:
                                     idx=str(current_index)
                             rename_counters[counter_key]=current_index+1
-                            new_name=f'{item_brand}_{item_level}_{item_code}_{w}x{h}_{ratio}_{idx}{ext.lower()}'
+                            if item.get('include_dimensions', True):
+                                new_name=f'{item_brand}_{item_level}_{item_code}_{w}x{h}_{ratio}_{idx}{ext.lower()}'
+                            else:
+                                new_name=f'{item_brand}_{item_level}_{item_code}_{ratio}_{idx}{ext.lower()}'
                         else:
                             new_name=item['name']
                         candidate=f'{relative_folder}/{new_name}'; n=1
