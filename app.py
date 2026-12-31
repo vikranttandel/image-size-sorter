@@ -35,40 +35,18 @@ st.caption('Filename format: brand_level_code_widthxheight_index.extension. Regi
 rename_enabled=st.checkbox('Rename images using the selected details',value=True)
 st.divider()
 st.subheader('2. Upload images or folders')
-st.write('You can add one folder or group of images at a time. Click Scan & Sort to add them to your batch, then select the next folder. Download everything together in one ZIP when finished.')
+st.write('Upload ZIP files, individual images, or an entire folder (including nested folders) from your computer. Click Scan & Sort to add them to your batch, then add another folder if needed. Download everything together in one ZIP when finished.')
 zip_uploads = st.file_uploader('Upload ZIP file(s)', type=['zip'], accept_multiple_files=True, key='zip_uploads', help='Select one or more ZIP files. Maximum size: 1 GB per ZIP file.')
 image_uploads = st.file_uploader('Upload individual images', type=['jpg','jpeg','png','webp','bmp','tif','tiff','gif'], accept_multiple_files=True, key='image_uploads', help='Select multiple image files.')
 st.markdown('**Upload an entire folder from this computer**')
-if 'selected_folder_path' not in st.session_state:
-    st.session_state['selected_folder_path'] = ''
-if st.button('📁 Browse for folder'):
-    try:
-        # Run the Windows folder dialog in a separate Python process.
-        # This avoids Tkinter thread cleanup errors inside Streamlit's script thread.
-        import subprocess, sys
-        picker_code = (
-            "import tkinter as tk; "
-            "from tkinter import filedialog; "
-            "r=tk.Tk(); r.withdraw(); r.attributes('-topmost', True); "
-            "p=filedialog.askdirectory(title='Select a folder containing images'); "
-            "r.destroy(); print(p)"
-        )
-        picker = subprocess.run(
-            [sys.executable, '-c', picker_code],
-            capture_output=True, text=True, timeout=180
-        )
-        chosen = picker.stdout.strip().splitlines()[-1] if picker.stdout.strip() else ''
-        if picker.returncode != 0:
-            st.error(picker.stderr.strip() or 'Folder picker could not be opened.')
-        elif chosen:
-            st.session_state['selected_folder_path'] = chosen
-    except Exception as e:
-        st.error(f'Could not open the folder picker: {e}')
-folder_path = st.session_state.get('selected_folder_path', '')
-if folder_path:
-    st.success(f'Selected folder: {folder_path}')
-folder_uploads = []
-uploads_present = bool(zip_uploads or image_uploads or folder_uploads or folder_path)
+folder_uploads = st.file_uploader(
+    'Select a folder',
+    type=['jpg','jpeg','png','webp','bmp','tif','tiff','gif'],
+    accept_multiple_files='directory',
+    key='folder_uploads',
+    help='Choose a folder. Nested folder paths are retained while scanning.'
+)
+uploads_present = bool(zip_uploads or image_uploads or folder_uploads)
 
 c1,c2,c3 = st.columns(3)
 with c1: st.markdown('<div class="metric"><b>Exact dimensions</b><div class="small">Groups images such as 310×414 and 800×800.</div></div>',unsafe_allow_html=True)
@@ -83,7 +61,7 @@ if 'batch_errors' not in st.session_state:
     st.session_state['batch_errors'] = []
 
 if uploads_present:
-    st.info(f'{len(zip_uploads)} ZIP file(s), {len(image_uploads)} individual image(s), and folder selected: {'Yes' if folder_path else 'No'}. Click Scan & Sort to process them.')
+    st.info(f'{len(zip_uploads)} ZIP file(s), {len(image_uploads)} individual image(s), and {len(folder_uploads)} file(s) selected from folder upload. Click Scan & Sort to process them.')
     if st.button('🔍 Scan & Sort Images', type='primary', use_container_width=True):
         images=[]; errors=[]; seen=set(st.session_state['batch_hashes'])
         total_sources=len(zip_uploads)+len(image_uploads)+len(folder_uploads)
@@ -130,25 +108,14 @@ if uploads_present:
             progress.progress((offset+i+1)/max(1,total_sources),text=f'Reading image: {name}')
 
         offset+=len(image_uploads)
-        if folder_path:
-            allowed={'.jpg','.jpeg','.png','.webp','.bmp','.tif','.tiff','.gif'}
-            try:
-                folder_files=[]
-                for root_dir,_,names in os.walk(folder_path):
-                    for filename in names:
-                        if os.path.splitext(filename)[1].lower() in allowed:
-                            full=os.path.join(root_dir,filename)
-                            relative=os.path.relpath(full,folder_path).replace('\\\\','/')
-                            folder_files.append((full,relative))
-                for i,(full,relative) in enumerate(folder_files):
-                    try:
-                        with open(full,'rb') as f:
-                            add_image(f.read(),relative,os.path.basename(folder_path.rstrip(os.sep)) or 'Folder upload')
-                    except OSError as e:
-                        errors.append((full,f'Could not read image: {e}'))
-                total_entries=max(1,total_sources+len(folder_files))
-            except OSError as e:
-                errors.append((folder_path,f'Could not scan folder: {e}'))
+        for i,uploaded in enumerate(folder_uploads):
+            # Directory uploads expose each file's relative path in UploadedFile.name.
+            relative = uploaded.name.replace('\\\\','/')
+            add_image(uploaded.getvalue(), relative, 'Folder upload')
+            progress.progress(
+                (offset+i+1)/max(1,total_sources),
+                text=f'Reading folder file: {relative}'
+            )
 
         progress.empty()
         if images:
